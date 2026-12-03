@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+for cmd in hyprctl jq socat flock omarchy-notification-send; do
+    command -v "$cmd" >/dev/null 2>&1 || exit 127
+done
+
+runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+signature="${HYPRLAND_INSTANCE_SIGNATURE:?}"
+socket="$runtime_dir/hypr/$signature/.socket2.sock"
+
+for _ in {1..50}; do
+    [[ -S "$socket" ]] && break
+    sleep 0.1
+done
+
+[[ -S "$socket" ]] || exit 1
+
+exec 9>"$runtime_dir/omarchy-keyboard-layout-notify.lock"
+flock -n 9 || exit 0
+
+main_keyboard="$(hyprctl devices -j | jq -r '[.keyboards[]? | select(.main == true)][0].name // empty')"
+last_layout="$(hyprctl devices -j | jq -r --arg main "$main_keyboard" '([.keyboards[]? | select(.name == $main)][0].active_keymap) // ([.keyboards[]?][0].active_keymap) // empty')"
+
+socat -u "UNIX-CONNECT:$socket" - | while IFS= read -r event; do
+    [[ "$event" == activelayout\>\>* ]] || continue
+
+    payload="${event#activelayout>>}"
+    event_keyboard="${payload%%,*}"
+    layout="${payload#*,}"
+
+    [[ -n "$layout" && "$layout" != "$last_layout" ]] || continue
+
+    if [[ -n "$main_keyboard" && "$event_keyboard" != "$main_keyboard" ]]; then
+        continue
+    fi
+
+    case "$layout" in
+        "English (US)") label="English (US)" ;;
+        "Polish") label="Polski" ;;
+        *) label="$layout" ;;
+    esac
+
+    omarchy-notification-send -u low "Układ klawiatury: $label"
+    last_layout="$layout"
+done

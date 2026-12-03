@@ -34,6 +34,8 @@ o.rebind("SUPER + F", "Toggle fullscreen", hl.dsp.window.fullscreen({ action = "
 o.rebind("SUPER + SHIFT + SPACE", "Toggle floating", hl.dsp.window.float({ action = "toggle" }))
 
 o.rebind("SUPER + SHIFT + C", "Reload configuration", hl.dsp.reload_config())
+o.rebind("SUPER + SHIFT + R", "Reload configuration", hl.dsp.reload_config())
+o.rebind("SUPER + B", "Toggle top bar", "omarchy toggle bar")
 
 o.rebind("SUPER + L", "Lock screen", "hyprlock")
 

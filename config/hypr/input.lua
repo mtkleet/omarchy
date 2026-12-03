@@ -1,6 +1,13 @@
 -- Keep only your personal input overrides here. Uncommented settings below
 -- replace Omarchy's defaults.
 
+hl.config({
+  input = {
+    kb_layout = "us,pl",
+    kb_options = "omarchy:shift_caps_compose,grp:alt_shift_toggle",
+  },
+})
+
 -- Keyboard layout and options.
 -- See https://wiki.hypr.land/Configuring/Basics/Variables/#input
 -- hl.config({
