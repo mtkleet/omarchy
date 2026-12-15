@@ -3,7 +3,7 @@
 
 hl.config({
   input = {
-    kb_layout = "us,pl",
+    kb_layout = "pl,us",
     kb_options = "omarchy:shift_caps_compose,grp:alt_shift_toggle",
   },
 })
