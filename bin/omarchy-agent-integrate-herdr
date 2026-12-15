@@ -1,14 +1,13 @@
 #!/bin/bash
 
-# omarchy:summary=Install herdr's status and session-restore integration for agents mise just installed
+# omarchy:summary=Install herdr's status and session-restore integration for coding agents
+# omarchy:args=<agent...>
 # omarchy:hidden=true
 
-# mise runs this as a postinstall hook (etc/mise/conf.d/omarchy.toml), naming the
-# tools it just installed in MISE_INSTALLED_TOOLS. Omarchy's agents are lazy and
-# self-updating, so that is an agent's first use and every upgrade after it.
+# omarchy-install-ai-cli runs this once it has installed an agent's package.
 # herdr only installs into a config directory the agent already made, and the
-# agent makes it on its first run, after this hook, so it is created here.
-# A failure only warns: the agent should still start.
+# agent makes it on its first run, after this, so it is created here. A failure
+# only warns: the agent should still start.
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 
@@ -34,6 +33,6 @@ while IFS= read -r tool; do
   if ! mkdir -p "$dir" || ! herdr integration install "$target" >/dev/null; then
     echo "Could not install the herdr integration for $target" >&2
   fi
-done < <(jq -r '.[].name' <<<"${MISE_INSTALLED_TOOLS:-[]}" 2>/dev/null)
+done
 
 exit 0

@@ -6,7 +6,7 @@
   },
   "bar": {
     "position": "top",
-    "background": "opaque",
+    "background": "none",
     "layout": {
       "left": [
         {
@@ -42,6 +42,9 @@
           "id": "omarchy.tray"
         },
         {
+          "id": "omarchy.camera"
+        },
+        {
           "id": "omarchy.keyboard-layout"
         },
         {
@@ -51,10 +54,13 @@
           "id": "omarchy.bluetooth"
         },
         {
-          "id": "omarchy.network"
+          "id": "omarchy.mv7plus"
         },
         {
           "id": "omarchy.audio"
+        },
+        {
+          "id": "omarchy.network"
         },
         {
           "id": "omarchy.monitor"
@@ -67,15 +73,16 @@
   },
   "dock": {
     "position": "bottom",
+    "background": "auto",
     "pinned": [
       "folio",
       "omarchy-browser",
       "omarchy-terminal",
+      "omarchy-agent",
       "omacalc",
       "omawrite",
-      "hype",
-      "monologue",
-      "cliamp"
+      "cliamp",
+      "Game Vibes"
     ]
   },
   "plugins": []
