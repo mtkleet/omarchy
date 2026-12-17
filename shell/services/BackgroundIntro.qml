@@ -14,11 +14,12 @@ Item {
   id: root
 
   property var host: null
-  property bool cover: true
+  readonly property bool startupCoverDisabled: Quickshell.env("OMARCHY_STARTUP_COVER_OFF") === "1" && Quickshell.env("AQ_SPLASH_ADOPT") !== "1"
+  property bool cover: !startupCoverDisabled
   readonly property bool sessionConsumed: String(sessionMarker.text() || "").trim() === (Quickshell.env("OMARCHY_SESSION_ID") || Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE"))
-  readonly property bool startupNoIntro: Quickshell.env("OMARCHY_STARTUP_NO_INTRO") === "1"
+  readonly property bool startupNoIntro: startupCoverDisabled || Quickshell.env("OMARCHY_STARTUP_NO_INTRO") === "1"
   property bool startupSettled: sessionConsumed || startupNoIntro
-  property bool startupPending: !sessionConsumed
+  property bool startupPending: !sessionConsumed && !startupCoverDisabled
   property bool startupMediaReady: false
   readonly property bool desktopReady: !host || (!host.pluginReloading && (!host.pluginRegistry || !host.pluginRegistry.scanning) && (!("bar" in host) || !!host.bar))
   property bool checked: false

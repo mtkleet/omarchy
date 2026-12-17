@@ -1,39 +1,74 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
-for cmd in hyprctl jq socat flock omarchy-notification-send; do
+for cmd in hyprctl jq socat systemctl omarchy-notification-send; do
     command -v "$cmd" >/dev/null 2>&1 || exit 127
 done
 
 runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-signature="${HYPRLAND_INSTANCE_SIGNATURE:?}"
-socket="$runtime_dir/hypr/$signature/.socket2.sock"
+signature=""
+devices=""
 
-for _ in {1..50}; do
-    [[ -S "$socket" ]] && break
+for _ in {1..300}; do
+    candidates=()
+    [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && candidates+=("$HYPRLAND_INSTANCE_SIGNATURE")
+    manager_signature="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^HYPRLAND_INSTANCE_SIGNATURE=//p' | tail -n 1)"
+    [[ -n "$manager_signature" ]] && candidates+=("$manager_signature")
+
+    for socket_dir in "$runtime_dir"/hypr/*; do
+        [[ -S "$socket_dir/.socket2.sock" ]] || continue
+        candidate="${socket_dir##*/}"
+        candidates+=("$candidate")
+    done
+
+    declare -A seen=()
+    for candidate in "${candidates[@]}"; do
+        [[ -n "$candidate" && -z "${seen[$candidate]:-}" ]] || continue
+        seen[$candidate]=1
+        [[ -S "$runtime_dir/hypr/$candidate/.socket2.sock" ]] || continue
+        if devices="$(HYPRLAND_INSTANCE_SIGNATURE="$candidate" hyprctl -j devices 2>/dev/null)" && jq -e '(.keyboards // []) | length > 0' >/dev/null 2>&1 <<<"$devices"; then
+            signature="$candidate"
+            break 2
+        fi
+    done
+
+    signature=""
+    devices=""
     sleep 0.1
 done
 
-[[ -S "$socket" ]] || exit 1
+[[ -n "$signature" && -n "$devices" ]] || {
+    printf 'Nie udało się odnaleźć aktywnej instancji Hyprland w środowisku systemd-user.\n' >&2
+    exit 1
+}
 
-exec 9>"$runtime_dir/omarchy-keyboard-layout-notify.lock"
-flock -n 9 || exit 0
+export HYPRLAND_INSTANCE_SIGNATURE="$signature"
+socket="$runtime_dir/hypr/$signature/.socket2.sock"
 
-main_keyboard="$(hyprctl devices -j | jq -r '[.keyboards[]? | select(.main == true)][0].name // empty')"
-last_layout="$(hyprctl devices -j | jq -r --arg main "$main_keyboard" '([.keyboards[]? | select(.name == $main)][0].active_keymap) // ([.keyboards[]?][0].active_keymap) // empty')"
+untypeable_keyboard_re='^(hl-virtual-keyboard|power-button|sleep-button|lid-switch|video-bus)|(-wmi-hotkeys|-wireless-radio-control)(-[0-9]+)?$'
+last_layout="$(jq -r '
+    [.keyboards[]?
+      | select(((.name // "") | test("^(hl-virtual-keyboard|power-button|sleep-button|lid-switch|video-bus)|(-wmi-hotkeys|-wireless-radio-control)(-[0-9]+)?$")) | not)] as $typed
+    | if ($typed | length) == 0 then ""
+      else (reduce $typed[] as $keyboard ($typed[0]; if ($keyboard.active_layout_index // 0) > (.active_layout_index // 0) then $keyboard else . end) | .active_keymap // "")
+      end
+' <<<"$devices")"
+
+printf 'Nasłuchiwanie zmian układu: %s\n' "$socket"
+printf 'Początkowy układ: %s\n' "${last_layout:-nieustalony}"
 
 socat -u "UNIX-CONNECT:$socket" - | while IFS= read -r event; do
     [[ "$event" == activelayout\>\>* ]] || continue
 
     payload="${event#activelayout>>}"
+    [[ "$payload" == *,* ]] || continue
+
     event_keyboard="${payload%%,*}"
     layout="${payload#*,}"
 
-    [[ -n "$layout" && "$layout" != "$last_layout" ]] || continue
-
-    if [[ -n "$main_keyboard" && "$event_keyboard" != "$main_keyboard" ]]; then
-        continue
-    fi
+    [[ -n "$layout" ]] || continue
+    [[ "$event_keyboard" =~ $untypeable_keyboard_re ]] && continue
+    [[ "$layout" != "$last_layout" ]] || continue
 
     case "$layout" in
         "English (US)") label="English (US)" ;;
@@ -41,6 +76,13 @@ socat -u "UNIX-CONNECT:$socket" - | while IFS= read -r event; do
         *) label="$layout" ;;
     esac
 
-    omarchy-notification-send -u low "Układ klawiatury: $label"
-    last_layout="$layout"
+    if omarchy-notification-send -u low "Układ klawiatury: $label"; then
+        printf 'Zmiana układu: %s -> %s (%s)\n' "$last_layout" "$layout" "$event_keyboard"
+        last_layout="$layout"
+    else
+        printf 'Nie udało się wysłać powiadomienia dla układu: %s\n' "$layout" >&2
+    fi
 done
+
+printf 'Połączenie z socketem Hyprland zostało zamknięte; usługa powinna ponowić próbę.\n' >&2
+exit 1

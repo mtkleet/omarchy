@@ -16,4 +16,4 @@ RestartSec=2
 KillMode=control-group
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=xdg-desktop-autostart.target

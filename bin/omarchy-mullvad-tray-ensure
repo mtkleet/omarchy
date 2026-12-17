@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+MULLVAD_UNIT='app-mullvad\x2dvpn@autostart.service'
+WATCHER='org.kde.StatusNotifierWatcher'
+WATCHER_PATH='/StatusNotifierWatcher'
+WATCHER_IFACE='org.kde.StatusNotifierWatcher'
+
+get_registered_items() {
+    busctl --user get-property "$WATCHER" "$WATCHER_PATH" "$WATCHER_IFACE" RegisteredStatusNotifierItems 2>/dev/null
+}
+
+mullvad_is_registered() {
+    python3 - "$1" <<'PY'
+import shlex
+import subprocess
+import sys
+
+try:
+    values = shlex.split(sys.argv[1])
+    if len(values) < 2 or values[0] != "as":
+        raise SystemExit(1)
+
+    output = subprocess.check_output(
+        ["busctl", "--user", "--no-pager", "list"],
+        text=True,
+        stderr=subprocess.DEVNULL,
+    )
+    processes = {}
+    for line in output.splitlines():
+        columns = line.split()
+        if len(columns) >= 3:
+            processes[columns[0]] = columns[2]
+
+    for item in values[2:]:
+        owner = item.split("/", 1)[0]
+        process = processes.get(owner, "")
+        if "mullvad" in process.lower():
+            print(f"Mullvad StatusNotifierItem: {item} ({process})")
+            raise SystemExit(0)
+except (OSError, subprocess.SubprocessError, ValueError):
+    pass
+
+raise SystemExit(1)
+PY
+}
+
+printf 'Oczekiwanie na GUI Mullvad i StatusNotifierWatcher Quickshell.\n'
+items=""
+ready=0
+
+for _ in {1..160}; do
+    app_active=0
+    systemctl --user is-active --quiet "$MULLVAD_UNIT" && app_active=1
+    items="$(get_registered_items || true)"
+
+    if (( app_active )) && [[ "$items" == as\ * ]]; then
+        ready=1
+        break
+    fi
+    sleep 0.25
+done
+
+(( ready )) || {
+    printf 'Nie pojawił się jednocześnie aktywny proces Mullvad i StatusNotifierWatcher.\n' >&2
+    printf 'Jednostka Mullvad: '
+    systemctl --user is-active "$MULLVAD_UNIT" 2>&1 || true
+    printf 'StatusNotifierWatcher: %s\n' "${items:-brak odpowiedzi}"
+    exit 1
+}
+
+for _ in {1..16}; do
+    items="$(get_registered_items || true)"
+    if mullvad_is_registered "$items"; then
+        exit 0
+    fi
+    sleep 0.25
+done
+
+printf 'Mullvad nie zarejestrował ikony po gotowości tray. Ponawiam start GUI po gotowości hosta.\n'
+systemctl --user restart "$MULLVAD_UNIT"
+
+for _ in {1..80}; do
+    items="$(get_registered_items || true)"
+    if [[ "$items" == as\ * ]] && mullvad_is_registered "$items"; then
+        exit 0
+    fi
+    sleep 0.25
+done
+
+printf 'BŁĄD: Mullvad nie zarejestrował StatusNotifierItem po ponownym uruchomieniu GUI.\n' >&2
+printf 'RegisteredStatusNotifierItems: %s\n' "${items:-brak odpowiedzi}" >&2
+busctl --user --no-pager list | grep -Ei 'mullvad|StatusNotifier' >&2 || true
+systemctl --user --no-pager --full status "$MULLVAD_UNIT" >&2 || true
+exit 1
